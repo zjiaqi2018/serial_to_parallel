@@ -676,9 +676,166 @@ InitialDisplacement<dim>::vector_value(const Point<dim> &point,
         {
             case TestCase::pure:
             {
-				const Point<2> center1(2, 0.4);
-                
-                const double   radius = std::sqrt(2.) * 0.7;
+                GridIn<2> gridin;
+                gridin.attach_triangulation(triangulation);
+                std::ifstream f("/home/lexlee/Downloads/v1.0debug/case1.msh");
+                gridin.read_msh(f);
+
+                // set material id:
+                for (const auto &cell : dof_handler.active_cell_iterators())
+                {
+                    if (cell->material_id() == 1)
+                        cell->set_material_id(hydrogel_domain_id);
+                    else
+                        cell->set_material_id(fluid_domain_id);
+                }
+                triangulation.refine_global(n_refinement);
+                break;
+            }
+            case TestCase::case_2:
+            {
+                GridIn<2> gridin;
+                gridin.attach_triangulation(triangulation);
+                std::ifstream f("case2.msh");
+                //std::ifstream f("/home/lexlee/Downloads/v1.0debug/simplemesh.msh");
+                gridin.read_msh(f);
+
+                // set material id:
+                for (const auto &cell : dof_handler.active_cell_iterators())
+                {
+                    if (cell->material_id() == 1)
+                        cell->set_material_id(hydrogel_domain_id);
+                    else
+                        cell->set_material_id(fluid_domain_id);
+                }
+                triangulation.refine_global(n_refinement);
+                break;
+            }
+            case TestCase::case_3:
+            {
+                const Point<2> center(2., 0.);
+                const double   radius = 0.5;
+                const SphericalManifold<2> manifold(center);
+                GridIn<2> gridin;
+                gridin.attach_triangulation(triangulation);
+                std::ifstream f("case3.msh");
+                gridin.read_msh(f);
+
+                triangulation.reset_all_manifolds();
+                triangulation.set_all_manifold_ids(0);
+
+                for (const auto &cell : triangulation.cell_iterators())
+                {
+                    for (const auto &face : cell->face_iterators())
+                    {
+                        bool face_at_sphere_boundary = true;
+                        for (const auto v : face->vertex_indices())
+                        {
+                            const double distance_from_center =
+                                    center.distance(face->vertex(v));
+                            if (std::fabs(distance_from_center - radius) >
+                                1e-5 * radius)
+                            {
+                                face_at_sphere_boundary = false;
+                            }
+                        }
+                        if (face_at_sphere_boundary)
+                            face->set_all_manifold_ids(1);
+                    }
+                }
+
+                triangulation.set_manifold (1, manifold);
+
+
+                // set material id:
+                for (const auto &cell : dof_handler.active_cell_iterators())
+                {
+                    if (cell->material_id() == 1)
+                        cell->set_material_id(hydrogel_domain_id);
+                    else
+                        cell->set_material_id(fluid_domain_id);
+                }
+                triangulation.refine_global(n_refinement);
+
+
+                break;
+            }
+            case TestCase::case_4:
+            {
+                const double   radius = 0.125;
+                const Point<2> center3(0.375, 0.375);
+                const Point<2> center4(0.625, 0.375);
+                const SphericalManifold<2> manifold3(center3);
+                const SphericalManifold<2> manifold4(center4);
+                GridIn<2> gridin;
+                gridin.attach_triangulation(triangulation);
+                std::ifstream f("/home/lexlee/Downloads/scalempi/case4.msh");
+                gridin.read_msh(f);
+
+                triangulation.reset_all_manifolds();
+                triangulation.set_all_manifold_ids(0);
+
+                for (const auto &cell : triangulation.cell_iterators())
+                {
+                    for (const auto &face : cell->face_iterators())
+                    {
+                        bool face_at_sphere_boundary = true;
+                        for (const auto v : face->vertex_indices())
+                        {
+                            const double distance_from_center3 =
+                                    center3.distance(face->vertex(v));
+
+                            if (std::fabs(distance_from_center3 - radius) >
+                                1e-5 * radius)
+                            {
+                                face_at_sphere_boundary = false;
+                            }
+                        }
+                        if (face_at_sphere_boundary)
+                            face->set_all_manifold_ids(3);
+                    }
+                    for (const auto &face : cell->face_iterators())
+                    {
+                        bool face_at_sphere_boundary = true;
+                        for (const auto v : face->vertex_indices())
+                        {
+                            const double distance_from_center4 =
+                                    center4.distance(face->vertex(v));
+
+                            if (std::fabs(distance_from_center4 - radius) >
+                                1e-5 * radius)
+                            {
+                                face_at_sphere_boundary = false;
+                            }
+                        }
+                        if (face_at_sphere_boundary)
+                            face->set_all_manifold_ids(4);
+                    }
+                }
+                triangulation.set_manifold (3, manifold3);
+                triangulation.set_manifold (4, manifold4);
+
+
+                // set material id:
+                for (const auto &cell : dof_handler.active_cell_iterators())
+                {
+                    if (cell->material_id() == 1)
+                        cell->set_material_id(hydrogel_domain_id);
+                    else
+                        cell->set_material_id(fluid_domain_id);
+                }
+                triangulation.refine_global(n_refinement);
+
+
+                break;
+            }
+            case TestCase::case_5:
+            {
+                const double   radius = 0.125;
+                const Point<2> center1(0.125, 0.125);
+                const Point<2> center2(0.875, 0.125);
+                const Point<2> center3(0.375, 0.375);
+                const Point<2> center4(0.625, 0.375);
                 const SphericalManifold<2> manifold1(center1);
                 GridIn<2> gridin;
                 gridin.attach_triangulation(triangulation);
@@ -1581,9 +1738,7 @@ InitialDisplacement<dim>::vector_value(const Point<dim> &point,
             if (cell->is_locally_owned())
             {
                 if (cell_is_in_fluid_domain(cell))
-                    /*for (unsigned int f = 0; f < GeometryInfo<dim>::faces_per_cell;
-                         ++f) // f : face #*/
-                    for (const auto &f : cell->face_indices())
+                    for (const auto &f : cell->face_indices()) // f : face #
                         if (!cell->at_boundary(f))
                         {
                             bool face_is_on_interface = false;
@@ -2398,7 +2553,6 @@ InitialDisplacement<dim>::vector_value(const Point<dim> &point,
 
 
             // currently only works for uniform mesh;
-            //for (unsigned int f : GeometryInfo<dim>::face_indices())
             for (const auto &f : cell_hp->face_indices())
                 if (!cell_hp->at_boundary(f))
                     if (cell_is_in_fluid_domain(cell_hp->neighbor(f)))
