@@ -696,7 +696,7 @@ InitialDisplacement<dim>::vector_value(const Point<dim> &point,
             {
                 GridIn<2> gridin;
                 gridin.attach_triangulation(triangulation);
-                std::ifstream f("case2.msh");
+                std::ifstream f("case2_quad.msh");
                 //std::ifstream f("/home/lexlee/Downloads/v1.0debug/simplemesh.msh");
                 gridin.read_msh(f);
 
@@ -1947,6 +1947,25 @@ InitialDisplacement<dim>::vector_value(const Point<dim> &point,
 
     }
 
+          /**
+       * Set the solver type (for third party solver support of Trilinos
+       * Amesos package). Possibilities are:
+       * <ul>
+       * <li>  "Amesos_Lapack" </li>
+       * <li>  "Amesos_Scalapack" </li>
+       * <li>  "Amesos_Klu" </li>
+       * <li>  "Amesos_Umfpack" </li>
+       * <li>  "Amesos_Pardiso" </li>
+       * <li>  "Amesos_Taucs" </li>
+       * <li>  "Amesos_Superlu" </li>
+       * <li>  "Amesos_Superludist" </li>
+       * <li>  "Amesos_Dscpack" </li>
+       * <li>  "Amesos_Mumps" </li>
+       * </ul>
+       * Note that the availability of these solvers in deal.II depends on
+       * which solvers were set when configuring Trilinos.
+       */
+
     template <int dim>
     void
     FluidStructureProblem<dim>::solver(TrilinosWrappers::SparseMatrix &matrix,
@@ -2058,7 +2077,11 @@ InitialDisplacement<dim>::vector_value(const Point<dim> &point,
     void
     FluidStructureProblem<dim>::assemble_volume_system_workstream()
     {
+<<<<<<< HEAD
         TimerOutput::Scope timing_section(computing_timer, "assemble volume system");
+=======
+        TimerOutput::Scope t(computing_timer, "assemble_volume_system_workstream");
+>>>>>>> fa13590 (backup)
         pcout << " assembling volume...";
         volume_system_matrix = 0;
         volume_system_rhs    = 0;
@@ -2126,7 +2149,11 @@ InitialDisplacement<dim>::vector_value(const Point<dim> &point,
     void
     FluidStructureProblem<dim>::solve_volume()
     {
+<<<<<<< HEAD
         TimerOutput::Scope timing_section(computing_timer, "solve volume");
+=======
+        TimerOutput::Scope t(computing_timer, "solve_volume");
+>>>>>>> fa13590 (backup)
         pcout << " solving volume..." << std::endl;
         solver(volume_system_matrix, dis_volume_solution, volume_system_rhs);
         auto it_old = dis_volume_old_solution.begin();
@@ -2897,7 +2924,11 @@ InitialDisplacement<dim>::vector_value(const Point<dim> &point,
     FluidStructureProblem<dim>::assemble_system_workstream(
             const bool update_matrix)
     {
+<<<<<<< HEAD
         TimerOutput::Scope timing_section(computing_timer, "assemble hp system");
+=======
+        TimerOutput::Scope t(computing_timer, "assemble_system_workstream");
+>>>>>>> fa13590 (backup)
         if (update_matrix)
             system_matrix = 0;
 
@@ -2957,6 +2988,7 @@ InitialDisplacement<dim>::vector_value(const Point<dim> &point,
 
     template <int dim>
     void
+<<<<<<< HEAD
     FluidStructureProblem<dim>::
     compute_cauchy_stress()
     {
@@ -3144,14 +3176,97 @@ InitialDisplacement<dim>::vector_value(const Point<dim> &point,
             }
 
         }
+=======
+    FluidStructureProblem<dim>::scale_matrix_and_rhs(
+      TrilinosWrappers::SparseMatrix &matrix,
+      TrilinosWrappers::MPI::Vector  &rhs)
+    {
+      TimerOutput::Scope t(computing_timer, "scale_matrix_and_rhs");
+      pcout << " scaling..." << std::flush;
+
+#ifdef TEST_RESCALING
+      TrilinosWrappers::MPI::Vector tmp_sol(dis_current_solution);
+      {
+        solver(system_matrix, dis_newton_update, system_rhs);
+        constraints_newton_update.distribute(newton_update);
+        tmp_sol = dis_newton_update;
+      }
+#endif
+
+      const unsigned int n_dofs = dof_handler.n_locally_owned_dofs();
+      solution_scaling.reinit(dis_newton_update);
+      solution_scaling = 1.;
+
+      for (unsigned int r = 0; r < n_dofs; ++r)
+        {
+          const unsigned int        n_cols = matrix.row_length(r);
+          std::vector<double>       values(n_cols);
+          std::vector<unsigned int> cols(n_cols);
+          // count the number of entries
+          unsigned int j = 0;
+          {
+            TimerOutput::Scope t(computing_timer, "compute scaling values");
+            for (TrilinosWrappers::SparseMatrixIterators::Iterator<true> it =
+                   matrix.begin(r);
+                 it != matrix.end(r);
+                 it++)
+              {
+                // get the column index
+                const unsigned int c = it->column();
+                // get the (r,c) entry and scale
+                values[j] = matrix(r, c) * solution_scaling(c);
+                // store column index
+                cols[j] = c;
+                j++;
+              }
+          }
+          // get the norm, use l1 norm here
+          // may need to test other norms to find the best one
+          double norm = std::fabs(values[0]);
+          for (unsigned int i = 1; i < n_cols; ++i)
+            {
+              norm =
+                (norm < std::fabs(values[i])) ? std::fabs(values[i]) : norm;
+              /*if (norm < std::fabs(values[i]) )
+              {
+                  norm = std::fabs(values[i]);
+              }*/
+            }
+          norm = (std::fabs(norm) < 1e-8) ? 1.0 : norm;
+          const double row_scaling_factor = 1.0 / norm;
+          // scale rhs
+          rhs(r) *= row_scaling_factor;
+          // scale matrix
+          for (unsigned int i = 0; i < n_cols; ++i)
+            values[i] *= row_scaling_factor;
+          {
+            TimerOutput::Scope t(computing_timer, "matrix set values");
+            matrix.set(r, cols, values);
+          }
+        }
+
+#ifdef TEST_RESCALING
+      {
+        solver(system_matrix, dis_newton_update, system_rhs);
+        constraints_newton_update.distribute(newton_update);
+
+        TrilinosWrappers::MPI::Vector diff(dis_solution);
+        diff = dis_newton_update;
+        diff.sadd(-1.0, tmp_sol);
+        pcout << " diff: " << diff.norm_sqr() << std::endl;
+      }
+#endif
+      std::cout << " done!" << std::endl;
+>>>>>>> fa13590 (backup)
     }
-//change this later for parallel computing
+    // change this later for parallel computing
     template <int dim>
     void
     FluidStructureProblem<dim>::newton_iteration()
     {
         TimerOutput::Scope timing_section(computing_timer, "newton iteration");
         pcout << " newton iteration... " << std::endl;
+        const bool use_scaling = false;
         // set the Newton iterate v* to v_n
         current_solution = old_solution;
         dis_current_solution = dis_old_solution;
@@ -3182,11 +3297,37 @@ InitialDisplacement<dim>::vector_value(const Point<dim> &point,
             alpha_3 = 1;
             TrilinosWrappers::MPI::Vector u_k(dis_current_solution);
             assemble_system_workstream(true);
+<<<<<<< HEAD
 
             g1 = system_rhs.l2_norm();
             dis_newton_update = system_rhs;
 
             solver(system_matrix, dis_newton_update, system_rhs);
+=======
+            if(use_scaling)
+                scale_matrix_and_rhs(system_matrix, system_rhs);
+
+            g1 = system_rhs.l2_norm();
+            dis_newton_update = system_rhs;
+        
+            {
+                TimerOutput::Scope t(computing_timer, "solve hydrogel system");
+                solver(system_matrix, dis_newton_update, system_rhs);
+            }
+
+            if (use_scaling)
+              {
+                TimerOutput::Scope t(computing_timer, "scale_matrix_and_rhs");
+                auto scale_pointer = solution_scaling.begin();
+
+                for (auto it = dis_newton_update.begin();
+                     it != dis_newton_update.end();
+                     ++it, ++scale_pointer)
+                  {
+                    *it = *it * (*scale_pointer);
+                  }
+              }
+>>>>>>> fa13590 (backup)
 
             constraints_newton_update.distribute(dis_newton_update);
             current_solution = dis_current_solution;
@@ -3198,63 +3339,64 @@ InitialDisplacement<dim>::vector_value(const Point<dim> &point,
             alpha_final = 1;
             g_final = g3;
 
-            if (g3>g1)
-            {
-                while(g3>g1)
-                {
-                    alpha_3 = alpha_3/2;
-                    dis_current_solution = u_k;
-                    current_solution = dis_current_solution;
-                    du_k *= alpha_3;
-                    dis_current_solution += du_k;
-                    current_solution = dis_current_solution;
-                    assemble_system_workstream(false);
-                    g3 = system_rhs.l2_norm();
-                    du_k = dis_newton_update;
-                    if (alpha_3<alpha_min)
-                    {
-                        pcout<<"Newton Iteration is UNCOPELED!"<<std::endl;
-                        abort();
-                    }
-                }
+        //     if (g3>g1)
+        //     {
+        //         while(g3>g1)
+        //         {
+        //             alpha_3 = alpha_3/2;
+        //             dis_current_solution = u_k;
+        //             current_solution = dis_current_solution;
+        //             du_k *= alpha_3;
+        //             dis_current_solution += du_k;
+        //             current_solution = dis_current_solution;
+        //             assemble_system_workstream(false);
+        //             g3 = system_rhs.l2_norm();
+        //             du_k = dis_newton_update;
+        //             if (alpha_3<alpha_min)
+        //             {
+        //                 pcout<<"Newton Iteration is UNCOPELED!"<<std::endl;
+        //                 abort();
+        //             }
+        //         }
 
-                alpha_2 = alpha_3/2;
-                dis_current_solution = u_k;
-                current_solution = dis_current_solution;
-                du_k *= alpha_2;
-                dis_current_solution += du_k;
-                current_solution = dis_current_solution;
-                assemble_system_workstream(false);
-                g2 = system_rhs.l2_norm();
-                du_k = dis_newton_update;
+        //         alpha_2 = alpha_3/2;
+        //         dis_current_solution = u_k;
+        //         current_solution = dis_current_solution;
+        //         du_k *= alpha_2;
+        //         dis_current_solution += du_k;
+        //         current_solution = dis_current_solution;
+        //         assemble_system_workstream(false);
+        //         g2 = system_rhs.l2_norm();
+        //         du_k = dis_newton_update;
 
 
-                h1 = (g2-g1)/alpha_2;
-                h2 = (g3-g2)/(alpha_3-alpha_2);
-                h3 = (h2-h1)/alpha_3;
-                alpha_0 = 0.5*(alpha_2 - h1/h3);
+        //         h1 = (g2-g1)/alpha_2;
+        //         h2 = (g3-g2)/(alpha_3-alpha_2);
+        //         h3 = (h2-h1)/alpha_3;
+        //         alpha_0 = 0.5*(alpha_2 - h1/h3);
 
-                dis_current_solution = u_k;
-                current_solution = dis_current_solution;
-                du_k *= alpha_0;
-                dis_current_solution += du_k;
-                current_solution = dis_current_solution;
-                assemble_system_workstream(false);
-                g0 = system_rhs.l2_norm();
-                du_k = dis_newton_update;
+        //         dis_current_solution = u_k;
+        //         current_solution = dis_current_solution;
+        //         du_k *= alpha_0;
+        //         dis_current_solution += du_k;
+        //         current_solution = dis_current_solution;
+        //         assemble_system_workstream(false);
+        //         g0 = system_rhs.l2_norm();
+        //         du_k = dis_newton_update;
 
-                alpha_final = alpha_0;
-                g_final = g0;
-                if (g2 < g0)
-                {
-                    alpha_final = alpha_2;
-                    g_final = g2;
-                    if (g3 < g2)
-                    {
-                        alpha_final = alpha_3;
-                        g_final = g3;
-                    }
+        //         alpha_final = alpha_0;
+        //         g_final = g0;
+        //         if (g2 < g0)
+        //         {
+        //             alpha_final = alpha_2;
+        //             g_final = g2;
+        //             if (g3 < g2)
+        //             {
+        //                 alpha_final = alpha_3;
+        //                 g_final = g3;
+        //             }
 
+<<<<<<< HEAD
                 }
                 else if (g3 < g0)
                 {
@@ -3267,6 +3409,21 @@ InitialDisplacement<dim>::vector_value(const Point<dim> &point,
                     }
                 }
             }
+=======
+        //         }
+        //         else if (g3 < g0)
+        //         {
+        //             alpha_final = alpha_3;
+        //             g_final = g3;
+        //             if (g2 < g3)
+        //             {
+        //                 alpha_final = alpha_2;
+        //                 g_final = g2;
+        //             }
+
+        //         }
+        //     }
+>>>>>>> fa13590 (backup)
 
             dis_current_solution = u_k;
             current_solution = dis_current_solution;
@@ -3483,7 +3640,7 @@ InitialDisplacement<dim>::vector_value(const Point<dim> &point,
 
         uint         step       = 0;
         double       time       = 0.;
-        const double final_time = 20.0;//20000. * static_cast<double>(time_step);
+        const double final_time = 0.2;//20000. * static_cast<double>(time_step);
 
         std::string   fileNameBaseLsns;
         std::ofstream myfile;
@@ -3526,7 +3683,13 @@ InitialDisplacement<dim>::vector_value(const Point<dim> &point,
             ++timestep_number;
         }
         while (time < final_time);
+<<<<<<< HEAD
         myfile.close();
+=======
+        //myfile.close();
+        computing_timer.print_summary();
+        computing_timer.reset();
+>>>>>>> fa13590 (backup)
     }
 } // namespace HP_ALE
 
@@ -3535,11 +3698,18 @@ int main(int argc, char *argv[])
     try
     {
         using namespace HP_ALE;
+<<<<<<< HEAD
         //dealii::MultithreadInfo::set_thread_limit(32);
         Utilities::MPI::MPI_InitFinalize mpi_initialization(argc, argv,
                                                             numbers::invalid_unsigned_int);
         //Utilities::MPI::MPI_InitFinalize mpi_initialization(argc, argv, 32);
         const TestCase test_case = TestCase::rigid;
+=======
+        // Utilities::MPI::MPI_InitFinalize mpi_initialization(argc, argv, numbers::invalid_unsigned_int);
+        Utilities::MPI::MPI_InitFinalize mpi_initialization(argc, argv, 16);
+        const TestCase test_case = TestCase::case_2;
+
+>>>>>>> fa13590 (backup)
         //pcout << "running " << enum_str[static_cast<int>(test_case)]
         //<< std::endl;
 
